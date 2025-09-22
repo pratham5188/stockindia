@@ -1,27 +1,10 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Search, TrendingUp } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-
-// Mock data for Indian stock companies //todo: remove mock functionality
-const INDIAN_STOCKS = [
-  { symbol: "RELIANCE", name: "Reliance Industries Ltd", exchange: "NSE" },
-  { symbol: "TCS", name: "Tata Consultancy Services Ltd", exchange: "NSE" },
-  { symbol: "HDFCBANK", name: "HDFC Bank Ltd", exchange: "NSE" },
-  { symbol: "ICICIBANK", name: "ICICI Bank Ltd", exchange: "NSE" },
-  { symbol: "INFY", name: "Infosys Ltd", exchange: "NSE" },
-  { symbol: "ITC", name: "ITC Ltd", exchange: "NSE" },
-  { symbol: "HINDUNILVR", name: "Hindustan Unilever Ltd", exchange: "NSE" },
-  { symbol: "LT", name: "Larsen & Toubro Ltd", exchange: "NSE" },
-  { symbol: "BAJFINANCE", name: "Bajaj Finance Ltd", exchange: "NSE" },
-  { symbol: "BHARTIARTL", name: "Bharti Airtel Ltd", exchange: "NSE" },
-  { symbol: "TATAMOTORS", name: "Tata Motors Ltd", exchange: "NSE" },
-  { symbol: "MARUTI", name: "Maruti Suzuki India Ltd", exchange: "NSE" },
-  { symbol: "WIPRO", name: "Wipro Ltd", exchange: "NSE" },
-  { symbol: "ADANIGREEN", name: "Adani Green Energy Ltd", exchange: "NSE" },
-  { symbol: "HCLTECH", name: "HCL Technologies Ltd", exchange: "NSE" }
-];
+import { api, queryKeys } from "@/lib/api";
 
 interface StockSearchProps {
   onStockSelect?: (stock: { symbol: string; name: string; exchange: string }) => void;
@@ -31,12 +14,15 @@ export default function StockSearch({ onStockSelect }: StockSearchProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
   
-  const filteredStocks = INDIAN_STOCKS.filter(stock =>
-    stock.symbol.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    stock.name.toLowerCase().includes(searchTerm.toLowerCase())
-  ).slice(0, 8);
+  // Use React Query to search stocks
+  const { data: searchResults = [], isLoading } = useQuery({
+    queryKey: queryKeys.stockSearch(searchTerm),
+    queryFn: () => api.searchStocks(searchTerm),
+    enabled: searchTerm.length > 0,
+    staleTime: 30000, // 30 seconds
+  });
 
-  const handleStockSelect = (stock: typeof INDIAN_STOCKS[0]) => {
+  const handleStockSelect = (stock: { symbol: string; name: string; exchange: string }) => {
     setSearchTerm(stock.symbol);
     setShowSuggestions(false);
     onStockSelect?.(stock);
@@ -65,8 +51,12 @@ export default function StockSearch({ onStockSelect }: StockSearchProps) {
       {showSuggestions && searchTerm && (
         <Card className="absolute z-50 w-full mt-1 max-h-80 overflow-y-auto">
           <div className="p-2">
-            {filteredStocks.length > 0 ? (
-              filteredStocks.map((stock) => (
+            {isLoading ? (
+              <div className="p-4 text-center text-muted-foreground">
+                Searching...
+              </div>
+            ) : searchResults.length > 0 ? (
+              searchResults.map((stock) => (
                 <Button
                   key={stock.symbol}
                   variant="ghost"
@@ -83,6 +73,9 @@ export default function StockSearch({ onStockSelect }: StockSearchProps) {
                       </span>
                     </div>
                     <span className="text-sm text-muted-foreground mt-1">{stock.name}</span>
+                    {stock.sector && (
+                      <span className="text-xs text-muted-foreground">{stock.sector}</span>
+                    )}
                   </div>
                 </Button>
               ))

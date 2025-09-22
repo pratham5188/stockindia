@@ -1,74 +1,26 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import StockSearch from "./StockSearch";
 import StockCard from "./StockCard";
 import MarketIndices from "./MarketIndices";
 import StockChart from "./StockChart";
 import Watchlist from "./Watchlist";
 import ThemeToggle from "./ThemeToggle";
-
-// Mock featured stocks data //todo: remove mock functionality
-const FEATURED_STOCKS = [
-  {
-    symbol: "RELIANCE",
-    name: "Reliance Industries Ltd",
-    price: 2847.65,
-    change: 23.45,
-    changePercent: 0.83,
-    volume: 12500000,
-    prediction: { today: 2865.20, tomorrow: 2889.75, confidence: 78 }
-  },
-  {
-    symbol: "TCS",
-    name: "Tata Consultancy Services Ltd",
-    price: 3567.40,
-    change: -45.80,
-    changePercent: -1.27,
-    volume: 8750000,
-    prediction: { today: 3545.60, tomorrow: 3578.90, confidence: 72 }
-  },
-  {
-    symbol: "HDFCBANK",
-    name: "HDFC Bank Ltd",
-    price: 1643.25,
-    change: 12.35,
-    changePercent: 0.76,
-    volume: 15200000,
-    prediction: { today: 1655.80, tomorrow: 1671.45, confidence: 85 }
-  },
-  {
-    symbol: "ICICIBANK",
-    name: "ICICI Bank Ltd",
-    price: 967.30,
-    change: -8.45,
-    changePercent: -0.87,
-    volume: 18900000,
-    prediction: { today: 961.20, tomorrow: 972.80, confidence: 69 }
-  },
-  {
-    symbol: "INFY",
-    name: "Infosys Ltd",
-    price: 1456.80,
-    change: 18.25,
-    changePercent: 1.27,
-    volume: 9200000,
-    prediction: { today: 1467.50, tomorrow: 1485.30, confidence: 76 }
-  },
-  {
-    symbol: "ITC",
-    name: "ITC Ltd",
-    price: 432.15,
-    change: 5.60,
-    changePercent: 1.31,
-    volume: 22100000,
-    prediction: { today: 435.20, tomorrow: 441.75, confidence: 82 }
-  }
-];
+import { api, queryKeys } from "@/lib/api";
 
 export default function Dashboard() {
   const [selectedStock, setSelectedStock] = useState("RELIANCE");
   const [watchlistedStocks, setWatchlistedStocks] = useState<Set<string>>(
     new Set(["RELIANCE", "TCS"])
   );
+
+  // Fetch dashboard data using React Query
+  const { data: dashboardData, isLoading, error } = useQuery({
+    queryKey: queryKeys.dashboard,
+    queryFn: api.getDashboardData,
+    refetchInterval: 60000, // Refetch every minute
+    staleTime: 30000, // Consider data stale after 30 seconds
+  });
 
   const handleStockSelect = (stock: { symbol: string; name: string; exchange: string }) => {
     setSelectedStock(stock.symbol);
@@ -86,6 +38,32 @@ export default function Dashboard() {
       return newSet;
     });
   };
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
+          <p className="text-muted-foreground">Loading market data...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="text-center">
+          <p className="text-destructive mb-4">Failed to load market data</p>
+          <p className="text-sm text-muted-foreground">Please try refreshing the page</p>
+        </div>
+      </div>
+    );
+  }
+
+  const featuredStocks = dashboardData?.featuredStocks || [];
+  const marketIndices = dashboardData?.marketIndices || [];
+  const marketStatus = dashboardData?.marketStatus;
 
   return (
     <div className="min-h-screen bg-background">
@@ -116,7 +94,7 @@ export default function Dashboard() {
         </div>
 
         {/* Market Indices */}
-        <MarketIndices />
+        <MarketIndices indices={marketIndices} />
 
         {/* Main Grid Layout */}
         <div className="grid gap-6 lg:grid-cols-3">
@@ -125,16 +103,20 @@ export default function Dashboard() {
             <div>
               <h2 className="text-2xl font-bold mb-4">Featured Stocks</h2>
               <div className="grid gap-4 md:grid-cols-2">
-                {FEATURED_STOCKS.map((stock) => (
+                {featuredStocks.map((stock) => (
                   <StockCard
                     key={stock.symbol}
                     symbol={stock.symbol}
                     name={stock.name}
-                    price={stock.price}
-                    change={stock.change}
-                    changePercent={stock.changePercent}
-                    volume={stock.volume}
-                    prediction={stock.prediction}
+                    price={stock.latestPrice ? parseFloat(stock.latestPrice.price) : 0}
+                    change={stock.latestPrice ? parseFloat(stock.latestPrice.change) : 0}
+                    changePercent={stock.latestPrice ? parseFloat(stock.latestPrice.changePercent) : 0}
+                    volume={stock.latestPrice?.volume || 0}
+                    prediction={stock.predictions?.today || stock.predictions?.tomorrow ? {
+                      today: stock.predictions.today ? parseFloat(stock.predictions.today.predictedPrice) : 0,
+                      tomorrow: stock.predictions.tomorrow ? parseFloat(stock.predictions.tomorrow.predictedPrice) : 0,
+                      confidence: stock.predictions.today?.confidence || stock.predictions.tomorrow?.confidence || 0
+                    } : undefined}
                     isWatchlisted={watchlistedStocks.has(stock.symbol)}
                     onToggleWatchlist={() => handleToggleWatchlist(stock.symbol)}
                   />
@@ -159,15 +141,20 @@ export default function Dashboard() {
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
                   <span>NSE:</span>
-                  <span className="text-chart-2 font-semibold">Open</span>
+                  <span className="text-chart-2 font-semibold">{marketStatus?.nse || 'Open'}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>BSE:</span>
-                  <span className="text-chart-2 font-semibold">Open</span>
+                  <span className="text-chart-2 font-semibold">{marketStatus?.bse || 'Open'}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>Last Updated:</span>
-                  <span className="text-muted-foreground">2 mins ago</span>
+                  <span className="text-muted-foreground">
+                    {marketStatus?.lastUpdated 
+                      ? new Date(marketStatus.lastUpdated).toLocaleTimeString() 
+                      : '2 mins ago'
+                    }
+                  </span>
                 </div>
               </div>
             </div>
